@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "gitea",
+  "name": "Gitea for agents",
+  "version": "0.1.0",
+  "description": "Signs tea, the Gitea command line, in to your own account on the machines where your agents work: this computer, WSL and paired Orca servers. You authorize once in your browser. The token is created on that machine and never passes through the plugin.",
+  "author": { "name": "Filipe Marruda", "url": "https://github.com/filipemarruda" },
+  "homepage": "https://github.com/filipemarruda/orca-gitea",
+  "repository": "https://github.com/filipemarruda/orca-gitea",
+  "license": "MIT",
+  "engines": { "orca": ">=1.4.300" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "commands": [{ "id": "gitea.open", "title": "Gitea: open the panel" }],
+    "panels": [{ "id": "gitea", "title": "Gitea", "icon": { "path": "M4 8h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5ZM17 9h1.500a2.500 2.500 0 0 1 0 5H17M8 3v2M12 3v2M3 21h15" }, "entry": "src/panel.tsx", "ui": "components" }],
+    "settings": [{ "key": "url", "title": "Gitea address", "type": "string", "default": "", "maxLength": 200, "placeholder": "https://gitea.example.com" }]
+  },
+  "capabilities": [{ "kind": "settings:own" }]
+}
