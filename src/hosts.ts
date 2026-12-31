@@ -59,12 +59,12 @@ export function createHosts(run: RunOrca, { wait = 700, platform = process.platf
     }
   }
   /** Reads until `parse` finds something. Null when the time is up or the terminal ended without it. */
-  async function until<T>(terminal: Terminal, parse: (text: string) => T | null, ms: number): Promise<T | null> {
+  async function until<T>(terminal: Terminal, parse: (text: string) => T | null, ms: number, every = wait): Promise<T | null> {
     for (const end = Date.now() + ms; ;) {
       const { text, ended } = await terminal.read()
       const found = parse(text)
       if (found !== null || ended || Date.now() > end) return found
-      await pause(wait)
+      await pause(every)
     }
   }
   async function ask<T>(host: Host, line: string, parse: (text: string) => T | null, ms = 30_000): Promise<T | null> {

@@ -6,8 +6,9 @@ const data = atom<Snapshot | null>(null)
 const failure = atom<Failure | null>(null)
 /** The address being typed. Null while the saved one is shown. */
 const typing = atom<string | null>(null)
-/** The machine whose other Git account the person was asked about. */
-const asking = atom<string | null>(null)
+/** How to sign in, and the machine whose other Git account the person was asked about. */
+type Way = 'cofre' | undefined
+const asking = atom<{ id: string; via: Way } | null>(null)
 
 const TONES: Partial<Record<Status, 'success' | 'warning'>> = { connected: 'success', outside: 'success', expired: 'warning', unreachable: 'warning' }
 const INSTALL = 'https://gitea.com/gitea/tea#installation'
@@ -24,10 +25,10 @@ const refresh = () => send(plugin.request('gitea.refresh', undefined, LONG))
 async function save(): Promise<void> {
   if (await send(plugin.request('gitea.url', { url: read(typing) ?? '' }))) set(typing, null)
 }
-function connect(row: Machine): void {
-  const sure = row.status !== 'git' || read(asking) === row.id
-  set(asking, sure ? null : row.id)
-  if (sure) void send(plugin.request('gitea.connect', { id: row.id }, LONG))
+function connect(row: Machine, via?: Way): void {
+  const sure = row.status !== 'git' || read(asking)?.id === row.id
+  set(asking, sure ? null : { id: row.id, via })
+  if (sure) void send(plugin.request('gitea.connect', { id: row.id, ...(via && { via }) }, LONG))
 }
 const open = (url: string) => { shell.openExternal(url).catch(() => set(failure, 'failed')) }
 
@@ -59,7 +60,7 @@ function Address({ url }: { url: string }) {
   )
 }
 
-function Actions({ row }: { row: Machine }) {
+function Actions({ row, cofre }: { row: Machine; cofre: string }) {
   const t = text()
   const address = row.open
   if (address) {
@@ -70,15 +71,24 @@ function Actions({ row }: { row: Machine }) {
       </Stack>
     )
   }
+  if (row.waiting) {
+    return (
+      <Stack gap="xs">
+        <Text size="xs">{t.cofre[row.waiting]}</Text>
+        {cofre ? <Row justify="end"><Button variant="solid" tone="accent" icon="open-external" onPress={() => open(cofre)}>{t.openCofre}</Button></Row> : null}
+      </Stack>
+    )
+  }
   if (row.busy) return <Spinner label={row.busy === 'connecting' ? t.preparing : t.disconnecting} />
   if (row.status === 'no-tea') return <Link href={INSTALL}>{t.install}</Link>
-  if (read(asking) === row.id && row.status === 'git') {
+  const asked = read(asking)
+  if (asked?.id === row.id && row.status === 'git') {
     return (
       <Stack gap="xs">
         <Text size="xs">{t.switchTo(row.user ?? '')}</Text>
         <Row gap="xs" justify="end">
           <Button variant="ghost" onPress={() => set(asking, null)}>{t.cancel}</Button>
-          <Button variant="solid" tone="accent" onPress={() => connect(row)}>{t.useMine}</Button>
+          <Button variant="solid" tone="accent" onPress={() => connect(row, asked.via)}>{t.useMine}</Button>
         </Row>
       </Stack>
     )
@@ -89,12 +99,13 @@ function Actions({ row }: { row: Machine }) {
   return (
     <Row gap="xs" justify="end">
       {mine ? <Button variant="ghost" size="sm" onPress={() => { void send(plugin.request('gitea.disconnect', { id: row.id }, LONG)) }}>{t.disconnect}</Button> : null}
-      {free ? <Button size="sm" onPress={() => connect(row)}>{mine ? t.reconnect : t.connect}</Button> : null}
+      {free ? <Button size="sm" onPress={() => connect(row)}>{row.cofre ? t.viaBrowser : mine ? t.reconnect : t.connect}</Button> : null}
+      {free && row.cofre ? <Button size="sm" onPress={() => connect(row, 'cofre')}>{t.viaCofre}</Button> : null}
     </Row>
   )
 }
 
-function MachineCard({ row, url }: { row: Machine; url: string }) {
+function MachineCard({ row, url, cofre }: { row: Machine; url: string; cofre: string }) {
   const t = text()
   return (
     <Card title={row.id === 'local' ? t.here : row.name}>
@@ -103,7 +114,7 @@ function MachineCard({ row, url }: { row: Machine; url: string }) {
         {row.status === 'connected' && row.git === 'other' ? <Text muted size="xs">{t.otherGit}</Text> : null}
         {row.error ? <Callout tone="danger">{t.errors[row.error]}</Callout> : null}
         {row.error === 'other-grant' ? <Row justify="end"><Applications url={url} /></Row> : null}
-        <Actions row={row} />
+        <Actions row={row} cofre={cofre} />
       </Stack>
     </Card>
   )
@@ -121,7 +132,7 @@ export default function Panel() {
     <Stack gap="md">
       {error ? <Callout tone="danger">{t.errors[error]}</Callout> : null}
       <Address url={now.url} />
-      {now.url ? now.rows.map((row) => <MachineCard key={row.id} row={row} url={now.url} />) : null}
+      {now.url ? now.rows.map((row) => <MachineCard key={row.id} row={row} url={now.url} cofre={now.cofre} />) : null}
       {now.url && !now.rows.length && !now.loading ? <EmptyState title={t.noMachines} /> : null}
       {now.url ? (
         <Stack gap="xs">

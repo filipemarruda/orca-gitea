@@ -6,11 +6,11 @@ import type { MachineState } from './shell'
 import { deactivate, start } from './worker'
 
 const URL_ = 'https://gitea.example'
-const bare: MachineState = { machine: 'lane', tea: true, logins: [], live: null, gitUser: null, helper: 'none' }
+const bare: MachineState = { machine: 'lane', tea: true, logins: [], live: null, gitUser: null, helper: 'none', cofre: false }
 const mine = (url = URL_) => ({ name: 'orca-gitea', url, user: 'ana' })
 const at = (id: string, change: Partial<Host> = {}): Host => ({ id, name: id, kind: 'remote', platform: 'linux', folder: 'w', reachable: true, ...change })
 
-async function boot(states: Record<string, MachineState | null>, { url = URL_ as string, extra = [] as Host[] } = {}) {
+async function boot(states: Record<string, MachineState | null>, { url = URL_ as string, cofre = '', extra = [] as Host[] } = {}) {
   const asked: string[] = []
   const did: string[] = []
   const ends = new Map<string, { resolve(value: Connected): void; reject(error: Error): void; promise: Promise<Connected> }>()
@@ -30,10 +30,16 @@ async function boot(states: Record<string, MachineState | null>, { url = URL_ as
       return { open: `${to}/login/oauth/authorize?state=x` }
     },
     finished: (id) => ends.get(id)!.promise,
+    throughCofre: (host, to, onStep) => {
+      did.push(`cofre ${host.id} ${to}`)
+      const promise = new Promise<Connected>((resolve, reject) => { ends.set(host.id, { resolve, reject, promise: null as any }) })
+      onStep('login')
+      return promise
+    },
     disconnect: async (host, to) => { did.push(`disconnect ${host.id} ${to}`); state.states[host.id] = bare },
     stop: () => { did.push('stop') }
   }
-  const host = mockHost({ settings: { url } })
+  const host = mockHost({ settings: { url, cofre } })
   const worker = await mountWorker({ default: (orca: any) => start(orca, hosts, connector, async () => ({ plugins: [] }) as any), deactivate } as any, { host })
   const list = () => worker.request('gitea.list') as Promise<Snapshot>
   const settled = async (until: (now: Snapshot) => boolean = (now) => !now.loading && now.rows.every((row) => !row.busy)) => {
@@ -81,7 +87,7 @@ test('connects: the address to authorize at, then who it is', async () => {
   await worker.request('gitea.refresh')
   assert.equal(row(await list(), 'a').busy, 'connecting', 'a refresh leaves it alone')
   ends.get('a')!.resolve({ user: 'ana', git: 'other' })
-  assert.deepEqual(row(await settled(), 'a'), { id: 'a', name: 'a', status: 'connected', user: 'ana', git: 'other', busy: null, open: null, error: null })
+  assert.deepEqual(row(await settled(), 'a'), { id: 'a', name: 'a', status: 'connected', user: 'ana', git: 'other', busy: null, open: null, error: null, cofre: false, waiting: null })
   assert.equal(asked.length, 1)
 })
 test('a failure says why and shows how the machine was left', async () => {
@@ -139,4 +145,28 @@ test('an address changed during a connection does not pass the login off as one 
 test('a machine paired by its IP address goes by its own name', async () => {
   const { settled } = await boot({ '192.0.2.7': bare, laptop: bare })
   assert.deepEqual((await settled()).rows.map((one) => one.name), ['lane', 'laptop'])
+})
+
+test('through the Cofre only where the machine offers it', async () => {
+  const { worker, settled, did, ends } = await boot({ a: { ...bare, cofre: true }, b: bare, old: { ...bare, cofre: true, logins: [mine('https://old.example')] } })
+  assert.deepEqual((await settled()).rows.map((one) => one.cofre), [true, false, true])
+  assert.deepEqual(await worker.request('gitea.connect', { id: 'b', via: 'cofre' }), { ok: false, error: 'failed' })
+  assert.deepEqual(await worker.request('gitea.connect', { id: 'a', via: 'cofre' }), { ok: true })
+  const waiting = row(await settled((now) => row(now, 'a').waiting !== null), 'a')
+  assert.deepEqual([waiting.busy, waiting.waiting, waiting.open], ['connecting', 'login', null])
+  ends.get('a')!.reject(new ConnectError('declined'))
+  const left = row(await settled((now) => !row(now, 'a').busy), 'a')
+  assert.deepEqual([left.status, left.error, left.waiting], ['none', 'declined', null])
+  await worker.request('gitea.connect', { id: 'old', via: 'cofre' })
+  await settled((now) => row(now, 'old').waiting !== null)
+  ends.get('old')!.resolve({ user: 'ana', git: 'ours' })
+  assert.deepEqual([row(await settled(), 'old').status, row(await settled(), 'old').waiting], ['connected', null])
+  assert.deepEqual(did, [`cofre a ${URL_}`, `cofre old ${URL_}`], 'the login that was there is only replaced once the new one works')
+  assert.equal((await settled()).cofre, '')
+})
+test('the address of the Cofre page is used only when it is one', async () => {
+  for (const [set, expected] of [['https://cofre.example/page', 'https://cofre.example/page'], ['javascript:alert(1)', ''], ['', '']]) {
+    const { settled } = await boot({ a: bare }, { cofre: set })
+    assert.equal((await settled()).cofre, expected)
+  }
 })

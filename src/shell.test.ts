@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { answerFrom, connectLine, disconnectLine, findAddress, findMissing, findProblem, giteaUrl, parseResult, parseState, SCOPES, stateLine } from './shell'
+import { answerFrom, cofreLine, connectLine, disconnectLine, findAddress, findMissing, findProblem, findStep, findStop, giteaUrl, parseResult, parseState, SCOPES, stateLine } from './shell'
 
 const URL_ = 'https://gitea.example'
 const FULL = `${URL_}/login/oauth/authorize?client_id=d57cb8c4-630c-4168-8324-ec79935e18d4&code_challenge=${'c'.repeat(43)}&code_challenge_method=S256&redirect_uri=http%3A%2F%2F127.0.0.1%3A18765&response_type=code&scope=admin+user+issue+misc+notification+organization+package+repository&state=${'s'.repeat(32)}`
@@ -75,7 +75,7 @@ test('what tea says when it gives up', () => {
 })
 test('the state of a machine, without its passwords', () => {
   const bare = machine({ tea: false })
-  assert.deepEqual({ ...parseState(bare.run(stateLine(URL_, 'a1')), 'a1'), machine: '' }, { machine: '', tea: false, logins: [], live: null, gitUser: null, helper: 'none' })
+  assert.deepEqual({ ...parseState(bare.run(stateLine(URL_, 'a1')), 'a1'), machine: '' }, { machine: '', tea: false, logins: [], live: null, gitUser: null, helper: 'none', cofre: false })
   const dev = machine({ logins: [{ name: 'work', url: URL_, user: 'ana' }], gitconfig: '[credential]\n\thelper = store\n' })
   writeFileSync(join(dev.home, '.git-credentials'), 'https://dev-bot:PASSWORD-1@gitea.example\n')
   const out = dev.run(stateLine(URL_, 'a1'))
@@ -132,4 +132,19 @@ test('the answer typed into the terminal reaches the waiting tea, and is not pri
   assert.equal(readFileSync(join(host.home, 'logins.json.asked'), 'utf8'), '/?code=gta_abc&state=st1')
   assert.ok(!out.includes('gta_abc'))
   assert.ok(!/curl[^;|]*\$q/.test(line), 'nor in the arguments of a program')
+})
+
+test('a machine with gitea-connect says so, and its answers are read', () => {
+  const host = machine()
+  const program = join(host.home, '.local', 'bin', 'gitea-connect')
+  const says = (key: string, value = '') => `echo "GITEA1:$4:${key}:${Buffer.from(value).toString('base64')}."`
+  const answer = (...lines: string[]) => { writeFileSync(program, `#!/bin/sh\necho "$1 $2 $3"\n${lines.join('\n')}\n`); chmodSync(program, 0o755); return host.run(cofreLine(URL_, 'a1')) }
+  const good = answer(says('step', 'login'), says('user', 'ana'), says('admin', 'refused'), says('git', 'ours'), says('end'))
+  assert.equal(parseState(host.run(stateLine(URL_, 'b1')), 'b1')?.cofre, true)
+  assert.match(good, /^--url https:\/\/gitea\.example --panel$/m)
+  assert.deepEqual([findStep(good, 'a1'), findStop(good, 'a1'), parseResult(good, 'a1')], ['login', null, { user: 'ana', admin: 'refused', git: 'ours' }])
+  const steps = answer(says('step', 'login'), says('step', 'code'))
+  assert.deepEqual([findStep(steps, 'a1'), findStep(steps, 'b2'), findStep(answer(says('step', 'x')), 'a1'), findStep('', 'a1')], ['code', null, null, null])
+  for (const [said, expected] of [['declined', 'declined'], ['expired', 'expired'], ['sign-in', 'sign-in'], ['screen', 'screen'], ['busy', 'busy'], ['other-grant', 'other-grant'], ['timeout', 'failed'], ['toString', 'failed']] as const) assert.equal(findStop(answer(says('problem', said), says('end')), 'a1'), expected)
+  assert.equal(findStop(cofreLine(URL_, 'a1'), 'a1'), null)
 })

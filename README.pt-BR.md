@@ -52,6 +52,17 @@ repositório, a proteção de branches não segura um agente que decida removê-
 - Cada verificação abre um terminal rápido na máquina. Isso acontece na primeira vez que você abre o painel, quando
   aperta *Verificar de novo* e ao conectar. Nada roda em intervalos.
 
+## Pelo Cofre, só em servidores
+
+O [Cofre](https://github.com/filipemarruda/orca-cofre) entrega uma senha guardada a uma página sem que o agente a veja. Em uma
+máquina que tem um comando chamado `gitea-connect`, o painel oferece também **Entrar pelo Cofre**, que funciona pelo celular:
+
+- O plugin roda ali `gitea-connect --url ENDEREÇO --panel ID`. Esse programa não faz parte do plugin: ele abre um navegador
+  próprio, pede o seu login pelo Cofre e conecta o `tea` com o mesmo nome e o mesmo acesso descritos acima.
+- Ele responde com linhas `GITEA1:ID:CHAVE:VALOR.`, o valor em base64: `step` (`login` ou `code`), depois `user`, `admin`, `git` e
+  `end`, ou `problem` e `end`. Quem as lê é `src/shell.ts`.
+- Preencha *Cofre page* nas configurações do plugin para ter um botão que abre a página em que você responde.
+
 ## Desenvolvimento
 
 ```bash

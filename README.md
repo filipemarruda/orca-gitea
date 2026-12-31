@@ -52,6 +52,17 @@ protection does not stop an agent that decides to remove it.
 - Each check opens a short-lived terminal on the machine. Checks happen when you first open the panel, when you press
   *Check again*, and around connecting. Nothing runs on a timer.
 
+## Through Cofre, for servers only
+
+[Cofre](https://github.com/filipemarruda/orca-cofre) hands a saved password to a page without the agent seeing it. On a machine that
+has a command named `gitea-connect`, the panel also offers **Sign in through Cofre**, which works from a phone:
+
+- The plugin runs `gitea-connect --url ADDRESS --panel ID` there. That program is not part of this plugin: it opens a
+  browser of its own, asks for your login through Cofre, and signs `tea` in with the same name and the same access as above.
+- It answers with lines `GITEA1:ID:KEY:VALUE.`, the value in base64: `step` (`login` or `code`), then `user`, `admin`, `git` and
+  `end`, or `problem` and `end`. `src/shell.ts` reads them.
+- Set *Cofre page* in the plugin's settings to get a button that opens the page where you answer.
+
 ## Development
 
 ```bash

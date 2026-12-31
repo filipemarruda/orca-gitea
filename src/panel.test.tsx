@@ -3,8 +3,8 @@ import * as panel from './panel'
 import type { Answer, Row, Snapshot } from './protocol'
 
 const URL_ = 'https://gitea.example'
-const row = (change: Partial<Row> = {}): Row => ({ id: 'a', name: 'lane', status: 'none', user: null, git: 'none', busy: null, open: null, error: null, ...change })
-const snapshot = (rows: Row[], change: Partial<Snapshot> = {}): Snapshot => ({ url: URL_, rows, loading: false, failed: false, ...change })
+const row = (change: Partial<Row> = {}): Row => ({ id: 'a', name: 'lane', status: 'none', user: null, git: 'none', busy: null, open: null, error: null, cofre: false, waiting: null, ...change })
+const snapshot = (rows: Row[], change: Partial<Snapshot> = {}): Snapshot => ({ url: URL_, rows, cofre: '', loading: false, failed: false, ...change })
 
 async function open(first: Snapshot, locale = 'en-US') {
   const calls: unknown[] = []
@@ -84,6 +84,35 @@ test('in Portuguese, with refresh and what disconnecting does not do', async () 
   await view.press({ text: 'Verificar de novo' })
   await view.press({ text: 'Desconectar' })
   assert.deepEqual(calls.map((call: any) => call[0]), ['refresh', 'disconnect'])
+  clean()
+  await view.unmount()
+})
+
+test('a machine with the Cofre way offers both, and says where to answer', async () => {
+  const { calls, view, clean } = await open(snapshot([row({ cofre: true })]))
+  assert.equal(view.find({ text: 'Connect' }), null)
+  await view.press({ text: 'Authorize in this browser' })
+  await view.press({ text: 'Sign in through Cofre' })
+  assert.deepEqual(calls, [['connect', { id: 'a' }], ['connect', { id: 'a', via: 'cofre' }]])
+  clean()
+  await view.unmount()
+  const ready = await open(snapshot([row({ cofre: true, busy: 'connecting', waiting: 'login' })], { cofre: 'https://cofre.example/page' }), 'pt-BR')
+  assert.ok(ready.view.find({ text: /pedido no seu Cofre/ }))
+  await ready.view.press({ text: 'Abrir o Cofre' })
+  assert.deepEqual(ready.host.callsOf('shell.openExternal'), [{ url: 'https://cofre.example/page' }])
+  ready.clean()
+  await ready.view.unmount()
+  const code = await open(snapshot([row({ cofre: true, busy: 'connecting', waiting: 'code' })]))
+  assert.ok(code.view.find({ text: /two-step code/ }))
+  assert.equal(code.view.find({ text: 'Open Cofre' }), null)
+  await code.view.unmount()
+})
+test('another Git account is asked about before the Cofre too', async () => {
+  const { calls, view, clean } = await open(snapshot([row({ cofre: true, status: 'git', user: 'dev-bot' })]))
+  await view.press({ text: 'Sign in through Cofre' })
+  assert.equal(calls.length, 0)
+  await view.press({ text: 'Use my account' })
+  assert.deepEqual(calls, [['connect', { id: 'a', via: 'cofre' }]])
   clean()
   await view.unmount()
 })

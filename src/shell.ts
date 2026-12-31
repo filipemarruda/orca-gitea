@@ -6,9 +6,11 @@ export const SCOPES = 'write:repository write:issue read:user read:organization 
 
 export type TeaLogin = { name: string; url: string; user: string }
 /** `live`: the account our own login answers with now. `gitUser`: who Git signs in as at this address, by any means. */
-export type MachineState = { machine: string; tea: boolean; logins: TeaLogin[]; live: string | null; gitUser: string | null; helper: Helper }
+export type MachineState = { machine: string; tea: boolean; logins: TeaLogin[]; live: string | null; gitUser: string | null; helper: Helper; cofre: boolean }
 export type Helper = 'ours' | 'other' | 'none'
 export type Result = { user: string; admin: 'refused' | 'allowed' | 'unknown'; git: Helper }
+/** What the person is asked for through Cofre. */
+export type Step = 'login' | 'code'
 export type Problem = 'other-grant' | 'refused' | 'timeout' | 'port' | 'failed'
 
 /** The address as every line below uses it. It goes into a shell, so only what an address needs gets through. */
@@ -45,6 +47,7 @@ export const stateLine = (url: string, id: string): string => line(id,
   'uname -n | e machine',
   'if [ -n "$t" ]; then echo yes | e tea; "$t" login list --output json 2>/dev/null </dev/null | e logins',
   `if "$t" login list --output json 2>/dev/null </dev/null | grep -qF "\\"${LOGIN}\\""; then echo "${WHO}" | e live; fi; fi`,
+  'if command -v gitea-connect >/dev/null; then echo yes | e cofre; fi',
   `${HELPER(url)}; echo $h | e helper`,
   // Only the name leaves this pipe. Nothing may ask a person: neither on the terminal nor in a window.
   `if [ $h != ours ]; then printf "protocol=https\\nhost=%s\\n\\n" "${new URL(url).host}" | GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false SSH_ASKPASS=false GCM_INTERACTIVE=never git credential fill 2>/dev/null | sed -n "s/^username=//p" | e git; fi`,
@@ -71,6 +74,12 @@ export const connectLine = (url: string, port: number, relay: boolean, id: strin
     'echo "$u" | e user; echo $a | e admin; echo $h | e git; echo | e end')
 }
 
+/**
+ * The other way to sign in, on a machine that has the `gitea-connect` command: it asks for the login through Cofre, does the
+ * same as the line above with a browser of its own, and prints answers with the same marks.
+ */
+export const cofreLine = (url: string, id: string): string => line(id, `gitea-connect --url ${url} --panel ${id}`)
+
 export const disconnectLine = (url: string, id: string): string => line(id, `if [ -n "$t" ]; then ${DROP(url)}; fi`, 'echo | e end')
 
 /** The marked answers in a terminal's output, once all of them are there. */
@@ -86,7 +95,7 @@ export function parseState(output: string, id: string): MachineState | null {
   let listed: unknown = []
   try { listed = JSON.parse(found.get('logins') || '[]') } catch { /* tea says something else when it has none */ }
   const logins = (Array.isArray(listed) ? listed : []).map((l) => ({ name: String(l.name), url: String(l.url).replace(/\/+$/, ''), user: String(l.user) }))
-  return { machine: found.get('machine') ?? '', tea: found.has('tea'), logins, live: found.get('live') || null, gitUser: found.get('git') || null, helper: (found.get('helper') ?? 'none') as Helper }
+  return { machine: found.get('machine') ?? '', tea: found.has('tea'), logins, live: found.get('live') || null, gitUser: found.get('git') || null, helper: (found.get('helper') ?? 'none') as Helper, cofre: found.has('cofre') }
 }
 export function parseResult(output: string, id: string): Result | null {
   const found = answers(output, id)
@@ -96,6 +105,20 @@ export function parseResult(output: string, id: string): Result | null {
 export function findMissing(output: string, id: string): 'no-tea' | 'no-curl' | null {
   const said = new RegExp(`^GITEA1:${id}:problem:([\\w+/=]*)\\.\\r?$`, 'm').exec(output)
   return said ? (Buffer.from(said[1]!, 'base64').toString('utf8').trim() as 'no-tea' | 'no-curl') : null
+}
+
+const saidBy = (output: string, id: string, key: string): string[] =>
+  [...output.matchAll(/^GITEA1:(\w+):(\w+):([\w+/=]*)\.\r?$/gm)].filter((m) => m[1] === id && m[2] === key).map((m) => Buffer.from(m[3]!, 'base64').toString('utf8').trim())
+/** What gitea-connect last asked the person for. */
+export function findStep(output: string, id: string): Step | null {
+  const last = saidBy(output, id, 'step').at(-1)
+  return last === 'login' || last === 'code' ? last : null
+}
+const STOPS = ['declined', 'expired', 'sign-in', 'screen', 'busy', 'no-tea', 'other-grant', 'refused', 'too-much-access', 'unverified'] as const
+/** Why gitea-connect gave up. */
+export function findStop(output: string, id: string): (typeof STOPS)[number] | 'failed' | null {
+  const why = saidBy(output, id, 'problem')[0]
+  return why === undefined ? null : STOPS.find((known) => known === why) ?? 'failed'
 }
 
 /** The address tea printed, asking for less. Null until it is there, or when it is not the one expected. */

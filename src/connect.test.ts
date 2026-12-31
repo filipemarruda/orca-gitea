@@ -140,3 +140,42 @@ test('stopping closes what is open', async () => {
   assert.ok(seen.closed >= 1)
   await assert.rejects(visit(`${back(open)}/`))
 })
+
+/** A machine whose gitea-connect says `lines`, one more at each read. */
+function withCofre(...lines: string[]) {
+  const { hosts, seen } = fake()
+  let reads = 0
+  const start = async (_host: Host, line: string): Promise<Terminal> => {
+    seen.started.push(line)
+    const id = /--panel (\w+)/.exec(line)![1]
+    return { read: async () => ({ text: lines.slice(0, ++reads).join('\n').replaceAll('ID', id!), ended: reads > lines.length }), type: async () => { throw new Error('nothing is typed') }, close: async () => { seen.closed++ } }
+  }
+  return { seen, hosts: { ...hosts, start } as Hosts }
+}
+const says = (key: string, value = '') => `GITEA1:ID:${key}:${encode(value)}.`
+test('through the Cofre: says what the person is asked for, then who it is', async () => {
+  const { seen, hosts } = withCofre(says('step', 'login'), says('step', 'code'), [says('user', 'ana'), says('admin', 'refused'), says('git', 'ours'), says('end')].join('\n'))
+  const steps: string[] = []
+  assert.deepEqual(await createConnector(hosts).throughCofre(host(), URL_, (step) => steps.push(step)), { user: 'ana', git: 'ours' })
+  assert.deepEqual([steps, seen.closed, seen.started.length], [['login', 'code'], 1, 1])
+})
+test('through the Cofre: a failure is told apart, and the machine is free again', async () => {
+  for (const [lines, expected] of [[[says('problem', 'declined')], 'declined'], [[says('step', 'login'), says('problem', 'screen')], 'screen'], [['sh: gitea-connect: not found'], 'failed'], [[[says('user', 'ana'), says('admin', 'allowed'), says('end')].join('\n')], 'unverified']] as const) {
+    const { seen, hosts } = withCofre(...lines)
+    const connector = createConnector(hosts, { cofre: 50 })
+    const first = connector.throughCofre(host(), URL_, () => {})
+    assert.equal(await code(connector.throughCofre(host(), URL_, () => {})), 'busy')
+    assert.equal(await code(first), expected)
+    assert.equal(seen.closed, 1)
+    assert.equal(await code(connector.throughCofre(host(), URL_, () => {})), expected, 'not busy any more')
+  }
+})
+test('through the Cofre: it goes on there when Orca stops this plugin', async () => {
+  const { seen, hosts } = withCofre(says('step', 'login'))
+  const connector = createConnector(hosts, { cofre: 200 })
+  const going = code(connector.throughCofre(host(), URL_, () => {}))
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  connector.stop()
+  assert.equal(seen.closed, 0)
+  await going
+})

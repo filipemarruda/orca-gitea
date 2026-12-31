@@ -3,13 +3,17 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Host, Hosts, Terminal } from './hosts'
 import type { Failure } from './protocol'
-import { answerFrom, connectLine, disconnectLine, findAddress, findMissing, findProblem, isDone, newId, parseResult, type Helper, type Problem, type Result } from './shell'
+import { answerFrom, cofreLine, connectLine, disconnectLine, findAddress, findMissing, findProblem, findStep, findStop, isDone, newId, parseResult, type Helper, type Problem, type Result, type Step } from './shell'
 
 /** tea waits 60 s from the moment it prints the address, which we read a little later. */
 const SECONDS = 55
 const ADDRESS_MS = 20_000
 /** tea fetches the token and asks Gitea three things. */
 const RESULT_MS = 40_000
+/** gitea-connect ends by itself long before: each request lasts 25 minutes, and there are two at most. */
+const COFRE_MS = 60 * 60_000
+/** While a person is being waited for, there is no hurry. */
+const COFRE_READ_MS = 3000
 
 export class ConnectError extends Error {
   constructor(readonly code: Failure) { super(code) }
@@ -48,7 +52,7 @@ async function listen(): Promise<Listener> {
   }
 }
 
-export function createConnector(hosts: Hosts, { seconds = SECONDS, address = ADDRESS_MS, result = RESULT_MS } = {}) {
+export function createConnector(hosts: Hosts, { seconds = SECONDS, address = ADDRESS_MS, result = RESULT_MS, cofre = COFRE_MS } = {}) {
   const active = new Map<string, { finished: Promise<Connected>; stop(): void }>()
 
   /** One try. `relay` says who hears the browser: this plugin, or tea itself when it runs on this computer. */
@@ -131,11 +135,39 @@ export function createConnector(hosts: Hosts, { seconds = SECONDS, address = ADD
   const last = new Map<string, Promise<Connected>>()
   const finished = (id: string): Promise<Connected> => active.get(id)?.finished ?? last.get(id) ?? Promise.reject(new ConnectError('failed'))
 
+  /** Signs in with the login the person releases through Cofre. `onStep`: there is a request waiting for them. */
+  async function throughCofre(host: Host, url: string, onStep: (step: Step) => void): Promise<Connected> {
+    if (active.has(host.id)) throw new ConnectError('busy')
+    // Not stopped with this plugin: Orca may stop an idle one while the person looks for their phone.
+    active.set(host.id, { finished: Promise.reject(new ConnectError('failed')), stop() {} })
+    active.get(host.id)!.finished.catch(() => {})
+    let terminal: Terminal | null = null
+    let asked: Step | null = null
+    const id = newId()
+    try {
+      terminal = await hosts.start(host, cofreLine(url, id))
+      const said = await hosts.until(terminal, (text) => {
+        const step = findStep(text, id)
+        if (step && step !== asked) onStep(asked = step)
+        return parseResult(text, id) ?? findStop(text, id)
+      }, cofre, COFRE_READ_MS)
+      if (said === null) throw new ConnectError('failed')
+      if (typeof said === 'string') throw new ConnectError(said)
+      if (said.admin !== 'refused' || !said.user) throw new ConnectError('unverified')
+      return { user: said.user, git: said.git }
+    } catch (error) {
+      throw error instanceof ConnectError ? error : new ConnectError('unreachable')
+    } finally {
+      active.delete(host.id)
+      await terminal?.close()
+    }
+  }
+
   async function disconnect(host: Host, url: string): Promise<void> {
     if (active.has(host.id)) throw new ConnectError('busy')
     const id = newId()
     const done = await hosts.ask(host, disconnectLine(url, id), (text) => isDone(text, id)).catch(() => { throw new ConnectError('unreachable') })
     if (!done) throw new ConnectError('failed')
   }
-  return { begin, finished, disconnect, stop: () => { for (const { stop } of active.values()) stop() } }
+  return { begin, finished, throughCofre, disconnect, stop: () => { for (const { stop } of active.values()) stop() } }
 }
