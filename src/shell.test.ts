@@ -138,7 +138,7 @@ test('a machine with gitea-connect says so, and its answers are read', () => {
   const host = machine()
   const program = join(host.home, '.local', 'bin', 'gitea-connect')
   const says = (key: string, value = '') => `echo "GITEA1:$4:${key}:${Buffer.from(value).toString('base64')}."`
-  const answer = (...lines: string[]) => { writeFileSync(program, `#!/bin/sh\necho "$1 $2 $3"\n${lines.join('\n')}\n`); chmodSync(program, 0o755); return host.run(cofreLine(URL_, 'a1')) }
+  const answer = (...lines: string[]) => { writeFileSync(program, `#!/bin/sh\necho "$1 $2 $3"\n${lines.join('\n')}\n`); chmodSync(program, 0o755); return host.run(cofreLine(URL_, 'a1').replace('sleep 60', 'exit 0')) }
   const good = answer(says('step', 'login'), says('user', 'ana'), says('admin', 'refused'), says('git', 'ours'), says('end'))
   assert.equal(parseState(host.run(stateLine(URL_, 'b1')), 'b1')?.cofre, true)
   assert.match(good, /^--url https:\/\/gitea\.example --panel$/m)
@@ -146,5 +146,7 @@ test('a machine with gitea-connect says so, and its answers are read', () => {
   const steps = answer(says('step', 'login'), says('step', 'code'))
   assert.deepEqual([findStep(steps, 'a1'), findStep(steps, 'b2'), findStep(answer(says('step', 'x')), 'a1'), findStep('', 'a1')], ['code', null, null, null])
   for (const [said, expected] of [['declined', 'declined'], ['expired', 'expired'], ['sign-in', 'sign-in'], ['screen', 'screen'], ['busy', 'busy'], ['other-grant', 'other-grant'], ['timeout', 'failed'], ['toString', 'failed']] as const) assert.equal(findStop(answer(says('problem', said), says('end')), 'a1'), expected)
+  // Killed, or it did not start: said at once. What it said itself comes first.
+  assert.deepEqual([findStop(answer(says('step', 'login'), 'kill -9 $$'), 'a1'), findStop(answer('exit 2'), 'a1'), findStop(answer(says('problem', 'declined'), says('end'), 'exit 4'), 'a1')], ['failed', 'failed', 'declined'])
   assert.equal(findStop(cofreLine(URL_, 'a1'), 'a1'), null)
 })

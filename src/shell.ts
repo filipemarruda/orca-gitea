@@ -78,7 +78,11 @@ export const connectLine = (url: string, port: number, relay: boolean, id: strin
  * The other way to sign in, on a machine that has the `gitea-connect` command: it asks for the login through Cofre, does the
  * same as the line above with a browser of its own, and prints answers with the same marks.
  */
-export const cofreLine = (url: string, id: string): string => line(id, `gitea-connect --url ${url} --panel ${id}`)
+export const cofreLine = (url: string, id: string): string => line(id,
+  // It may be killed, or not start: then nothing else would say so. The first problem said is the one that counts.
+  `gitea-connect --url ${url} --panel ${id} || echo failed | e problem`, 'echo | e end',
+  // This plugin closes the terminal, unless Orca stopped it meanwhile.
+  'sleep 60; "${ORCA_CLI_COMMAND:-orca}" terminal close --terminal "$ORCA_TERMINAL_HANDLE" >/dev/null 2>&1')
 
 export const disconnectLine = (url: string, id: string): string => line(id, `if [ -n "$t" ]; then ${DROP(url)}; fi`, 'echo | e end')
 

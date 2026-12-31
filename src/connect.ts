@@ -14,6 +14,8 @@ const RESULT_MS = 40_000
 const COFRE_MS = 60 * 60_000
 /** While a person is being waited for, there is no hurry. */
 const COFRE_READ_MS = 3000
+/** Without an answer for this long, the machine is taken for lost. Closing its terminal would withdraw the request. */
+const COFRE_LOST_MS = 5 * 60_000
 
 export class ConnectError extends Error {
   constructor(readonly code: Failure) { super(code) }
@@ -52,7 +54,7 @@ async function listen(): Promise<Listener> {
   }
 }
 
-export function createConnector(hosts: Hosts, { seconds = SECONDS, address = ADDRESS_MS, result = RESULT_MS, cofre = COFRE_MS } = {}) {
+export function createConnector(hosts: Hosts, { seconds = SECONDS, address = ADDRESS_MS, result = RESULT_MS, cofre = COFRE_MS, lost = COFRE_LOST_MS } = {}) {
   const active = new Map<string, { finished: Promise<Connected>; stop(): void }>()
 
   /** One try. `relay` says who hears the browser: this plugin, or tea itself when it runs on this computer. */
@@ -145,8 +147,15 @@ export function createConnector(hosts: Hosts, { seconds = SECONDS, address = ADD
     let asked: Step | null = null
     const id = newId()
     try {
-      terminal = await hosts.start(host, cofreLine(url, id))
-      const said = await hosts.until(terminal, (text) => {
+      const started = terminal = await hosts.start(host, cofreLine(url, id))
+      let heard = Date.now()
+      const read = async () => {
+        try { const now = await started.read(); heard = Date.now(); return now } catch (error) {
+          if (Date.now() - heard > lost) throw error
+          return { text: '', ended: false }
+        }
+      }
+      const said = await hosts.until({ ...started, read }, (text) => {
         const step = findStep(text, id)
         if (step && step !== asked) onStep(asked = step)
         return parseResult(text, id) ?? findStop(text, id)

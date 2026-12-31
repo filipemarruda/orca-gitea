@@ -170,6 +170,16 @@ test('through the Cofre: a failure is told apart, and the machine is free again'
     assert.equal(await code(connector.throughCofre(host(), URL_, () => {})), expected, 'not busy any more')
   }
 })
+test('through the Cofre: a connection that drops for a while does not withdraw the request', async () => {
+  const drops = (lost: number) => {
+    const { seen, hosts } = withCofre(says('step', 'login'), [says('user', 'ana'), says('admin', 'refused'), says('git', 'ours'), says('end')].join('\n'))
+    let fails = 6
+    const start: Hosts['start'] = async (...args) => { const terminal = await hosts.start(...args); return { ...terminal, read: () => (fails-- > 0 ? Promise.reject(new Error('gone')) : terminal.read()) } }
+    return { seen, going: createConnector({ ...hosts, start } as Hosts, { lost }).throughCofre(host(), URL_, () => {}) }
+  }
+  assert.deepEqual(await drops(60_000).going, { user: 'ana', git: 'ours' })
+  assert.equal(await code(drops(-1).going), 'unreachable')
+})
 test('through the Cofre: it goes on there when Orca stops this plugin', async () => {
   const { seen, hosts } = withCofre(says('step', 'login'))
   const connector = createConnector(hosts, { cofre: 200 })
