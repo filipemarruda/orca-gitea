@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "gitea",
   "name": "Gitea for agents",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Signs tea, the Gitea command line, in to your own account on the machines where your agents work: this computer, WSL and paired Orca servers. You authorize once in your browser. The token is created on that machine and never passes through the plugin.",
   "author": { "name": "Filipe Marruda", "url": "https://github.com/filipemarruda" },
   "homepage": "https://github.com/filipemarruda/orca-gitea",
