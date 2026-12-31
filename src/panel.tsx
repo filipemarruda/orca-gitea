@@ -86,7 +86,7 @@ function Actions({ row, cofre }: { row: Machine; cofre: string }) {
     return (
       <Stack gap="xs">
         <Text size="xs">{t.switchTo(row.user ?? '')}</Text>
-        <Row gap="xs" justify="end">
+        <Row gap="xs" justify="end" wrap>
           <Button variant="ghost" onPress={() => set(asking, null)}>{t.cancel}</Button>
           <Button variant="solid" tone="accent" onPress={() => connect(row, asked.via)}>{t.useMine}</Button>
         </Row>
@@ -97,9 +97,9 @@ function Actions({ row, cofre }: { row: Machine; cofre: string }) {
   const free = row.status === 'none' || row.status === 'git' || row.status === 'expired'
   if (!mine && !free) return null
   return (
-    <Row gap="xs" justify="end">
+    <Row gap="xs" justify="end" wrap>
       {mine ? <Button variant="ghost" size="sm" onPress={() => { void send(plugin.request('gitea.disconnect', { id: row.id }, LONG)) }}>{t.disconnect}</Button> : null}
-      {free ? <Button size="sm" onPress={() => connect(row)}>{row.cofre ? t.viaBrowser : mine ? t.reconnect : t.connect}</Button> : null}
+      {free ? <Button size="sm" onPress={() => connect(row)}>{mine ? t.reconnect : t.connect}</Button> : null}
       {free && row.cofre ? <Button size="sm" onPress={() => connect(row, 'cofre')}>{t.viaCofre}</Button> : null}
     </Row>
   )

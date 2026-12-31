@@ -90,8 +90,10 @@ test('in Portuguese, with refresh and what disconnecting does not do', async () 
 
 test('a machine with the Cofre way offers both, and says where to answer', async () => {
   const { calls, view, clean } = await open(snapshot([row({ cofre: true })]))
-  assert.equal(view.find({ text: 'Connect' }), null)
-  await view.press({ text: 'Authorize in this browser' })
+  await view.press({ text: 'Connect' })
+  // Side by side when they fit; in a narrow sidebar the second goes below instead of out of the card.
+  const rows = view.findAll({ type: 'Row' }).filter((r) => r.props.wrap)
+  assert.equal(rows.length, 1)
   await view.press({ text: 'Sign in through Cofre' })
   assert.deepEqual(calls, [['connect', { id: 'a' }], ['connect', { id: 'a', via: 'cofre' }]])
   clean()
